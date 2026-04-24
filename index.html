@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Quest: Colorful Worlds</title>
+    <style>
+        :root {
+            --neon-blue: #00f2ff;
+            --neon-pink: #ff0077;
+            --neon-green: #39ff14;
+            --bg-dark: #0a0a0c;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-dark);
+            color: white;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #game-wrapper {
+            position: relative;
+            border: 4px solid #333;
+            border-radius: 12px;
+            box-shadow: 0 0 50px rgba(0, 242, 255, 0.1);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: radial-gradient(circle at center, #1a1a21 0%, #050505 100%);
+        }
+
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            box-sizing: border-box;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-size: 16px;
+        }
+
+        .stat-box {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 8px 15px;
+            border-radius: 6px;
+            border-bottom: 3px solid var(--neon-blue);
+            backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        #livesDisplay {
+            color: var(--neon-pink);
+            letter-spacing: 4px;
+            font-size: 20px;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.92);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            text-align: center;
+        }
+
+        .btn {
+            background: transparent;
+            color: var(--neon-blue);
+            border: 2px solid var(--neon-blue);
+            padding: 15px 45px;
+            font-size: 22px;
+            cursor: pointer;
+            margin-top: 25px;
+            transition: 0.3s;
+            text-transform: uppercase;
+            font-weight: bold;
+            letter-spacing: 3px;
+        }
+
+        .btn:hover {
+            background: var(--neon-blue);
+            color: black;
+            box-shadow: 0 0 40px var(--neon-blue);
+        }
+
+        h1 {
+            font-size: 64px;
+            margin: 0;
+            color: var(--neon-blue);
+            text-shadow: 0 0 25px var(--neon-blue);
+            letter-spacing: 8px;
+        }
+
+        .instruction {
+            color: #aaa;
+            margin-bottom: 25px;
+            max-width: 500px;
+            line-height: 1.6;
+            font-size: 18px;
+        }
+
+        .hidden { display: none !important; opacity: 0; }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <canvas id="gameCanvas" width="900" height="550"></canvas>
+        
+        <div id="hud">
+            <div class="stat-box">NYAWA: <span id="livesDisplay">❤️❤️❤️</span></div>
+            <div class="stat-box">AREA: <span id="levelDisplay">1</span></div>
+            <div class="stat-box">SKOR: <span id="scoreDisplay">0</span></div>
+        </div>
+
+        <div id="overlay">
+            <h1 id="msgTitle">NEON QUEST</h1>
+            <p id="msgText" class="instruction">Kumpulkan kristal energi untuk membuka dimensi baru.</p>
+            <div class="instruction">Kontrol: [WASD] atau [Tombol Panah]</div>
+            <button id="startBtn" class="btn">MULAI</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const levelDisplay = document.getElementById('levelDisplay');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const livesDisplay = document.getElementById('livesDisplay');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('startBtn');
+        const msgTitle = document.getElementById('msgTitle');
+        const msgText = document.getElementById('msgText');
+
+        // Konstanta Fisika
+        const GRAVITY = 0.5;
+        const FRICTION = 0.84;
+        let currentLevel = 0;
+        let score = 0;
+        let lives = 3;
+        let gameRunning = false;
+        let animationId = null; 
+        let shakeAmount = 0;
+
+        let particles = [];
+        let playerTrails = [];
+
+        const player = {
+            x: 60,
+            y: 350,
+            width: 28, 
+            height: 28,
+            velX: 0,
+            velY: 0,
+            speed: 5.5,
+            jumpStrength: 14.5,
+            grounded: false,
+            color: '#00f2ff'
+        };
+
+        const levels = [
+            {
+                jumpBoost: 15.0,
+                platforms: [
+                    {x: 0, y: 540, w: 900, h: 10, color: '#111'}, 
+                    {x: 30, y: 400, w: 150, h: 20, color: '#00f2ff'}, 
+                    {x: 350, y: 350, w: 200, h: 25, color: '#ff0077'}, 
+                    {x: 100, y: 220, w: 180, h: 25, color: '#39ff14'}, 
+                    {x: 550, y: 150, w: 220, h: 25, color: '#ffaa00'}  
+                ],
+                spikes: [{x: 400, y: 330, w: 100, h: 20}],
+                crystals: [{x: 150, y: 180}, {x: 600, y: 110}],
+                exit: {x: 820, y: 450, w: 50, h: 70}
+            },
+            {
+                jumpBoost: 14.0,
+                platforms: [
+                    {x: 0, y: 540, w: 300, h: 10, color: '#111'},
+                    {x: 30, y: 400, w: 120, h: 20, color: '#00f2ff'}, 
+                    {x: 320, y: 340, w: 150, h: 25, color: '#ff00ff'}, 
+                    {x: 600, y: 250, w: 150, h: 25, color: '#39ff14'}, 
+                    {x: 350, y: 130, w: 200, h: 25, color: '#ffff00'}  
+                ],
+                spikes: [{x: 350, y: 320, w: 80, h: 20}],
+                crystals: [{x: 650, y: 210}, {x: 400, y: 90}],
+                exit: {x: 820, y: 450, w: 50, h: 70}
+            },
+            {
+                // AREA 3 REVISI: Sekarang ada platform awal yang aman
+                jumpBoost: 15.0,
+                platforms: [
+                    {x: 30, y: 400, w: 150, h: 20, color: '#00f2ff'}, // Platform awal aman
+                    {x: 250, y: 320, w: 120, h: 20, color: '#ff0077'}, 
+                    {x: 450, y: 250, w: 120, h: 20, color: '#39ff14'},
+                    {x: 250, y: 150, w: 120, h: 20, color: '#ffaa00'},
+                    {x: 600, y: 350, w: 120, h: 20, color: '#4400ff'},
+                    {x: 750, y: 200, w: 100, h: 20, color: '#ffffff'}
+                ],
+                spikes: [
+                    {x: 270, y: 340, w: 80, h: 15}, // Bahaya di bawah platform
+                    {x: 470, y: 270, w: 80, h: 15},
+                    {x: 100, y: 530, w: 700, h: 20}  // Lantai duri maut
+                ],
+                crystals: [{x: 310, y: 280}, {x: 510, y: 210}, {x: 310, y: 110}],
+                exit: {x: 820, y: 450, w: 50, h: 70}
+            }
+        ];
+
+        let keys = {};
+        let currentCrystals = [];
+
+        window.addEventListener('keydown', (e) => keys[e.code] = true);
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        function updateLivesUI() {
+            livesDisplay.innerText = "❤️".repeat(lives);
+        }
+
+        function createParticles(x, y, color, count = 10, speed = 4) {
+            for(let i=0; i<count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * speed,
+                    vy: (Math.random() - 0.5) * speed,
+                    life: 1.0,
+                    size: Math.random() * 4 + 2,
+                    color: color
+                });
+            }
+        }
+
+        function respawn() {
+            // Posisi spawn disesuaikan agar selalu di platform awal
+            player.x = 60;
+            player.y = 350;
+            player.velX = 0;
+            player.velY = 0;
+            shakeAmount = 10;
+            createParticles(player.x + 14, player.y + 14, player.color, 20, 5);
+        }
+
+        function initLevel(index) {
+            if(index >= levels.length) {
+                victory();
+                return;
+            }
+            currentLevel = index;
+            const levelData = levels[currentLevel];
+            respawn();
+            player.jumpStrength = levelData.jumpBoost;
+            currentCrystals = JSON.parse(JSON.stringify(levelData.crystals));
+            levelDisplay.innerText = currentLevel + 1;
+            playerTrails = [];
+            updateLivesUI();
+        }
+
+        function victory() {
+            gameRunning = false;
+            msgTitle.innerText = "MISI SELESAI";
+            msgTitle.style.color = "var(--neon-green)";
+            msgText.innerText = "Energi terkumpul sempurna! Skor: " + score;
+            startBtn.innerText = "MAIN LAGI";
+            overlay.classList.remove('hidden');
+            currentLevel = 0;
+            score = 0;
+            lives = 3;
+        }
+
+        function decreaseLife() {
+            lives--;
+            updateLivesUI();
+            shakeAmount = 25;
+            createParticles(player.x + player.width/2, player.y + player.height/2, "var(--neon-pink)", 20, 5);
+            
+            if(lives <= 0) {
+                gameOver();
+            } else {
+                respawn();
+            }
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            msgTitle.innerText = "GAME OVER";
+            msgTitle.style.color = "var(--neon-pink)";
+            msgText.innerText = "Semua nyawa habis. Sistem reboot diperlukan.";
+            startBtn.innerText = "RESTART";
+            overlay.classList.remove('hidden');
+            currentLevel = 0;
+            score = 0;
+            lives = 3;
+        }
+
+        function updateParticles() {
+            for(let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.025;
+                if(p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function drawPlayer() {
+            playerTrails.forEach((t, i) => {
+                ctx.globalAlpha = (i / playerTrails.length) * 0.2;
+                ctx.fillStyle = player.color;
+                ctx.fillRect(t.x, t.y, player.width, player.height);
+            });
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = player.color;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            // Mata neon
+            ctx.fillStyle = "white";
+            ctx.fillRect(player.x + (player.velX >= 0 ? player.width - 8 : 4), player.y + 6, 4, 4);
+            ctx.shadowBlur = 0;
+        }
+
+        function drawLevels() {
+            const level = levels[currentLevel];
+            level.platforms.forEach(p => {
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = p.color;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.w, p.h);
+                ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
+                ctx.fillRect(p.x, p.y, p.w, 3);
+                ctx.shadowBlur = 0;
+            });
+
+            ctx.fillStyle = "#ff0077";
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#ff0077";
+            level.spikes.forEach(s => {
+                const step = s.w / 5;
+                for(let i=0; i<5; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(s.x + (i*step), s.y + s.h);
+                    ctx.lineTo(s.x + (i*step) + step/2, s.y);
+                    ctx.lineTo(s.x + (i*step) + step, s.y + s.h);
+                    ctx.fill();
+                }
+            });
+
+            const time = Date.now() * 0.005;
+            ctx.fillStyle = "#39ff14";
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = "#39ff14";
+            currentCrystals.forEach(c => {
+                const bounce = Math.sin(time) * 6;
+                ctx.beginPath();
+                ctx.moveTo(c.x, c.y - 14 + bounce);
+                ctx.lineTo(c.x + 10, c.y + bounce);
+                ctx.lineTo(c.x, c.y + 14 + bounce);
+                ctx.lineTo(c.x - 10, c.y + bounce);
+                ctx.fill();
+            });
+
+            const exit = level.exit;
+            const gatePulse = 0.5 + Math.sin(time * 0.5) * 0.5;
+            ctx.strokeStyle = `rgba(0, 242, 255, ${currentCrystals.length === 0 ? 1 : 0.2})`;
+            ctx.shadowColor = "var(--neon-blue)";
+            ctx.shadowBlur = currentCrystals.length === 0 ? 25 : 5;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+            if(currentCrystals.length === 0) {
+                ctx.fillStyle = `rgba(0, 242, 255, ${0.1 + gatePulse * 0.2})`;
+                ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        function update() {
+            if(!gameRunning) return;
+
+            if(shakeAmount > 0) {
+                shakeAmount *= 0.85;
+                if(shakeAmount < 0.5) shakeAmount = 0;
+            }
+
+            if (keys['ArrowUp'] || keys['KeyW'] || keys['Space']) {
+                if (player.grounded) {
+                    player.velY = -player.jumpStrength;
+                    player.grounded = false;
+                    createParticles(player.x + player.width/2, player.y + player.height, player.color, 10, 4);
+                }
+            }
+
+            if (keys['ArrowLeft'] || keys['KeyA']) {
+                if (player.velX > -player.speed) player.velX -= 0.7;
+            }
+            if (keys['ArrowRight'] || keys['KeyD']) {
+                if (player.velX < player.speed) player.velX += 0.7;
+            }
+
+            player.velX *= FRICTION;
+            player.velY += GRAVITY;
+
+            playerTrails.push({x: player.x, y: player.y});
+            if(playerTrails.length > 5) playerTrails.shift();
+
+            player.grounded = false;
+            const level = levels[currentLevel];
+            
+            level.platforms.forEach(p => {
+                if (player.x < p.x + p.w && player.x + player.width > p.x &&
+                    player.y < p.y + p.h && player.y + player.height > p.y) {
+                    
+                    let overlapX = Math.min(player.x + player.width, p.x + p.w) - Math.max(player.x, p.x);
+                    let overlapY = Math.min(player.y + player.height, p.y + p.h) - Math.max(player.y, p.y);
+
+                    if (overlapX > overlapY) {
+                        if (player.y < p.y) {
+                            player.y = p.y - player.height;
+                            player.grounded = true;
+                            player.velY = 0;
+                        } else {
+                            player.y = p.y + p.h;
+                            player.velY = 1;
+                        }
+                    } else {
+                        if (player.x < p.x) player.x = p.x - player.width;
+                        else player.x = p.x + p.w;
+                        player.velX = 0;
+                    }
+                }
+            });
+
+            player.x += player.velX;
+            player.y += player.velY;
+
+            if(player.x < 0) player.x = 0;
+            if(player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+            
+            // JATUH DARI PLATFORM = MATI (Nyawa Berkurang)
+            if(player.y > canvas.height) {
+                decreaseLife();
+            }
+
+            currentCrystals.forEach((c, i) => {
+                const dist = Math.hypot(player.x + player.width/2 - c.x, player.y + player.height/2 - c.y);
+                if (dist < 35) {
+                    createParticles(c.x, c.y, "#39ff14", 20, 4);
+                    currentCrystals.splice(i, 1);
+                    score += 250;
+                    scoreDisplay.innerText = score;
+                    shakeAmount = 8;
+                }
+            });
+
+            level.spikes.forEach(s => {
+                if (player.x + 5 < s.x + s.w && player.x + player.width - 5 > s.x &&
+                    player.y + 5 < s.y + s.h && player.y + player.height - 5 > s.y) {
+                    decreaseLife();
+                }
+            });
+
+            const exit = level.exit;
+            if (player.x < exit.x + exit.w && player.x + player.width > exit.x &&
+                player.y < exit.y + exit.h && player.y + player.height > exit.y) {
+                if(currentCrystals.length === 0) {
+                    initLevel(currentLevel + 1);
+                }
+            }
+        }
+
+        function render() {
+            if(animationId) cancelAnimationFrame(animationId);
+            
+            function loop() {
+                ctx.save();
+                if(shakeAmount > 0) {
+                    ctx.translate((Math.random()-0.5)*shakeAmount, (Math.random()-0.5)*shakeAmount);
+                }
+                
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                particles.forEach(p => {
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1.0;
+
+                drawLevels();
+                drawPlayer();
+                
+                if(gameRunning) {
+                    ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+                    ctx.font = "italic 13px Segoe UI";
+                    ctx.textAlign = "center";
+                    if(currentLevel === 2) {
+                        ctx.fillText("HATI-HATI: JANGAN TERJATUH KE JURANG!", canvas.width/2, 535);
+                    }
+                }
+                
+                ctx.restore();
+
+                updateParticles();
+                update();
+                animationId = requestAnimationFrame(loop);
+            }
+            loop();
+        }
+
+        startBtn.addEventListener('click', () => {
+            overlay.classList.add('hidden');
+            scoreDisplay.innerText = score;
+            initLevel(currentLevel);
+            gameRunning = true;
+            if(!animationId) {
+                render();
+            }
+        });
+    </script>
+</body>
+</html>
